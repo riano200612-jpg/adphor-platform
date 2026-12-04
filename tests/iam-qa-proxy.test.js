@@ -101,3 +101,65 @@ test('IAM proxy never follows upstream redirects or exposes their destination',a
  assert.equal(result.status,502);
  assert.equal(result.headers.get('Location'),null);
 });
+
+test('IAM proxy reaches the authorization gate when Edge ingress strips the public prefix',async()=>{
+ const calls=[];
+ const handler=createIamEdgeAdapter(()=>({
+  auth:{
+   getUser:async(token)=>{assert.equal(token,AUTH.slice(7));return{data:{user:{id:ACTOR}}};},
+   getClaims:async()=>({data:{claims:{sub:ACTOR,aal:'aal2',session_id:SESSION}}})
+  },
+  rpc:async(name)=>{
+   calls.push(name);
+   if(name==='qa_iam_is_operator')return{data:true};
+   if(name==='qa_iam_snapshot')return{data:{accounts:[],audit:[]}};
+   return{data:null};
+  }
+ }));
+ let edgeStatus;
+ const result=await iamPagesProxy({request:req(),env:ENV},async(url,options)=>{
+  assert.equal(url,API);
+  const response=await handler(new Request('http://functions:9000/adphor-iam',options),S);
+  edgeStatus=response.status;
+  return response;
+ });
+ assert.deepEqual({edge:edgeStatus,pages:result.status},{edge:200,pages:200});
+ assert.deepEqual(calls,['qa_iam_is_operator','qa_iam_snapshot','qa_iam_legacy_review']);
+});
+
+test('IAM Pages still returns 502 when Edge rejects an unknown route',async()=>{
+ const handler=createIamEdgeAdapter(()=>assert.fail('Unexpected client creation'));
+ const result=await iamPagesProxy({request:req(),env:ENV},async(_url,options)=>{
+  const response=await handler(new Request('http://functions:9000/adphor-iam/extra',options),S);
+  assert.equal(response.status,404);
+  return response;
+ });
+ assert.equal(result.status,502);
+});
+
+test('Edge internal route retains the method, origin, project, JWT and AAL2 checks',async()=>{
+ const internal='http://functions:9000/adphor-iam';
+ let authCalls=0;
+ const handler=createIamEdgeAdapter(()=>({
+  auth:{
+   getUser:async()=>{authCalls++;return{data:{user:{id:ACTOR}}};},
+   getClaims:async()=>({data:{claims:{sub:ACTOR,aal:'aal1',session_id:SESSION}}})
+  },
+  rpc:async()=>assert.fail('AAL1 must not reach an IAM RPC')
+ }));
+ const noToken=req(internal);
+ noToken.headers.delete('Authorization');
+ for(const [request,secrets,status] of [
+  [req(internal+'?extra=1'),S,404],
+  [req(internal,'DELETE'),S,405],
+  [req(internal,'POST','https://attacker.example'),S,403],
+  [req(internal),{...S,QA_REF:'another-project'},503],
+  [req(internal),{...S,SUPABASE_SERVICE_ROLE_KEY:''},503],
+  [noToken,S,401]
+ ]){
+  assert.equal((await handler(request,secrets)).status,status);
+ }
+ assert.equal(authCalls,0);
+ assert.equal((await handler(req(internal),S)).status,403);
+ assert.equal(authCalls,1);
+});

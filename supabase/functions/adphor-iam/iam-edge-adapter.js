@@ -7,7 +7,10 @@ export function createIamEdgeAdapter(createClient){
  const handler=createIamQaHandler(createClient);
  return async (request,secrets={})=>{
   const u=new URL(request.url);
-  if(u.origin!==EDGE_ORIGIN||u.pathname!=='/functions/v1/adphor-iam'||u.search)return denied(404);
+  // The Edge gateway strips /functions/v1 before dispatching to this function.
+  const internalRoute=u.pathname==='/adphor-iam';
+  const publicRoute=u.origin===EDGE_ORIGIN&&u.pathname==='/functions/v1/adphor-iam';
+  if(u.search||(!internalRoute&&!publicRoute))return denied(404);
   if(!['GET','POST'].includes(request.method))return denied(405);
   // Operaciones del panel no están disponibles directamente desde el navegador,
   // que debe atravesar el hostname protegido por Cloudflare Access.
