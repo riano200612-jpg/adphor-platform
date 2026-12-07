@@ -377,14 +377,24 @@ function renderPage() {
     return;
   }
   if (state.page === 'agent-history') {
-    $('page-content').innerHTML = '<div class="page-heading"><div><p class="eyebrow">INTELIGENCIA CON TRAZABILIDAD</p><h1>Del dato a la decisión</h1><p class="muted">Cada recomendación conserva sus fuentes y requiere revisión humana.</p></div></div><div class="agent-layout"><div class="agent-step"><strong>01 · Operaciones</strong><small>Casos y vencimientos. Consulta en cada ejecución si se usaron reglas o un modelo.</small></div><div class="agent-step"><strong>02 · Análisis</strong><small>Hallazgos y evidencias autorizadas. La inferencia visual real sigue pendiente de validación.</small></div><div class="agent-step"><strong>03 · Informes</strong><small>Borradores ejecutivos. Ningún agente aprueba, cierra casos ni envía informes.</small></div></div><div id="agent-history"></div>';
+    $('page-content').innerHTML = '<div class="page-heading"><div><p class="eyebrow">INTELIGENCIA CON TRAZABILIDAD</p><h1>Del dato a la decisión</h1><p class="muted">Cada recomendación conserva sus fuentes y requiere revisión humana.</p></div></div><details class="qa-module-disclosure"><summary>Cómo se revisan las recomendaciones</summary><div class="agent-layout"><div class="agent-step"><strong>01 · Operaciones</strong><small>Casos y vencimientos. Consulta en cada ejecución si se usaron reglas o un modelo.</small></div><div class="agent-step"><strong>02 · Análisis</strong><small>Hallazgos y evidencias autorizadas. La inferencia visual real sigue pendiente de validación.</small></div><div class="agent-step"><strong>03 · Informes</strong><small>Borradores ejecutivos. Ningún agente aprueba, cierra casos ni envía informes.</small></div></div></details><div id="agent-history"></div>';
     if(repo.mode==='cloud'&&['admin','coordinator'].includes(role())){
-      mountQaDiagnosticAgents($('qa-agent-diagnostics'),{
+      const diagnostics=document.createElement('div');
+      diagnostics.id='qa-agent-diagnostics';
+      $('agent-history').before(diagnostics);
+      const selectedAgentProject=state.projectId;
+      const signedInAgentUser=state.user;
+      const agentPages=()=>Array.from(document.querySelectorAll('.sidebar [data-page]')).map(b=>b.dataset.page);
+      mountQaDiagnosticAgents(diagnostics,{
+        onNavigate:page=>{
+          if(busy||state.page!=='agent-history'||state.projectId!==selectedAgentProject||state.user!==signedInAgentUser||!agentPages().includes(page))return;
+          Array.from(document.querySelectorAll('.sidebar [data-page]')).find(item=>item.dataset.page===page)?.click();
+        },
         repo,hostname:globalThis.location?.hostname,mode:repo.mode,role:role(),
         userId:state.user?.id,projectId:state.projectId,
         authorizedProjects:state.projects.map(p=>p.id),
         corporateAdmin:state.corporateAdmin,
-        tickets:rows(),availablePages:Array.from(document.querySelectorAll('.sidebar [data-page]')).map(b=>b.dataset.page),
+        tickets:rows(),availablePages:agentPages(),includeIntegratedSources:true,
         missReady:Boolean(document.getElementById('miss-adphor-chat-root'))
       });
     }

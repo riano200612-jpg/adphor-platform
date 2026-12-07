@@ -73,3 +73,21 @@ test('coordinator sees permitted diagnostics but no corporate administrator data
  assert.equal(r.steps.find(x=>x.id==='equipo').status,'blocked');
  assert.equal(staff,0);
 });
+
+test('los observadores terminan sin leer el directorio si la copropiedad cambia durante la comprobación',async()=>{
+ let active=true;let staff=0;
+ const context=setup();
+ context.repo.agentReadiness=async()=>{active=false;return {registry_ready:true};};
+ context.repo.corporateStaffDirectory=async()=>{staff++;return [];};
+ const r=await runQaDiagnosticAgents(context,{isCurrent:()=>active});
+ assert.equal(staff,0);
+ assert.equal(r.steps.length,0);
+});
+
+test('el portal monta el panel existente únicamente en la rama de sesión cloud con rol autorizado',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const app=await readFile(new URL('../src/js/app.js',import.meta.url),'utf8');
+ const section=app.slice(app.indexOf("if (state.page === 'agent-history')"),app.indexOf("  $('page-content').innerHTML = ({ dashboard"));
+ assert.match(section,/if\(repo\.mode==='cloud'&&\['admin','coordinator'\]\.includes\(role\(\)\)\)\{\s+const diagnostics=document\.createElement\('div'\);\s+diagnostics\.id='qa-agent-diagnostics';\s+\$\('agent-history'\)\.before\(diagnostics\);[\s\S]*?mountQaDiagnosticAgents\(diagnostics,/);
+ assert.match(section,/mountAgentHistory\(/);
+});

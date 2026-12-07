@@ -13,6 +13,7 @@ async function verifiedReader(client, qaUrl) {
   if (userError || !identity?.user?.id) throw Error('Debes iniciar sesión nuevamente.');
   const {data:aal,error:aalError}=await client.auth.mfa.getAuthenticatorAssuranceLevel();
   if (aalError || aal?.currentLevel !== 'aal2') throw Error('Completa la verificación MFA AAL2.');
+  return identity.user.id;
 }
 export function validateQaAgentRows(rows, projectId, detail=false) {
   if (!Array.isArray(rows) || rows.length>20 || rows.some(r=>
@@ -27,10 +28,18 @@ export function validateQaAgentRows(rows, projectId, detail=false) {
 }
 export async function qaAgentRegistryReadiness(client,{qaUrl,projectId}) {
   validateAgentScope(projectId);
-  await verifiedReader(client,qaUrl);
-  const {data,error}=await client.from('agent_run_status').select('id')
+  const actor=await verifiedReader(client,qaUrl);
+  const membership=await client.from('memberships').select('project_id,user_id,role')
+    .eq('project_id',projectId).eq('user_id',actor).limit(2);
+  const row=membership?.data?.[0];
+  if(membership?.error||!Array.isArray(membership?.data)||membership.data.length!==1||
+    row?.project_id!==projectId||row?.user_id!==actor||!['admin','coordinator'].includes(row?.role)){
+    throw Error('No se comprobó una membresía activa de Administración o Coordinación en esta copropiedad.');
+  }
+  // An empty registry is normal, but never proves that the user is authorized.
+  const {data,error}=await client.from('agent_run_status').select('id,project_id')
     .eq('project_id',projectId).limit(1);
-  if (error || !Array.isArray(data) || data.some(r=>!UUID.test(String(r?.id)))) {
+  if (error || !Array.isArray(data) || data.length>1 || data.some(r=>r?.project_id!==projectId||!UUID.test(String(r?.id)))) {
     throw Error('El registro protegido del enjambre no está disponible.');
   }
   // A database view is NOT attestation of an executable/approval backend.

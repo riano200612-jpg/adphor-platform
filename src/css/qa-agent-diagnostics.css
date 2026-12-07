@@ -10,3 +10,7 @@
 .qa-agent-watch-item p{font-size:13px;margin:7px 0;color:#38556a;line-height:1.5}
 .qa-agent-watch-item small{color:#536575}
 @media(max-width:700px){.qa-agent-watch-log{grid-template-columns:1fr}}
+.qa-agent-followups:not([hidden]){list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.5rem}
+.qa-agent-followups li{display:grid;gap:.35rem;padding:.7rem;border:1px solid #d7e1e9;border-radius:12px}
+.qa-agent-followups span{font-size:.86rem;color:#38556a}
+.qa-agent-followups button{min-height:44px}

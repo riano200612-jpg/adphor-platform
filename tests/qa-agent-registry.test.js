@@ -6,7 +6,7 @@ import {mountAgentHistory,draftCard} from '../src/js/ui-agent-history.js';
 const ID='12345678-1234-4123-8123-123456789abc',PROJECT='demo-01';
 const run={id:ID,project_id:PROJECT,source_read_at:'2026-11-17T18:00:00Z',engine_kind:'rules',
  status:'Pendiente de aprobación del administrador',draft:'<script>alert(1)</script>',result_hash:'a'.repeat(64)};
-function fixture({aal='aal2',rows=[],error=null,identity=true}={}){
+function fixture({aal='aal2',rows=[],error=null,identity=true,memberships=[{project_id:PROJECT,user_id:'test-user',role:'admin'}]}={}){
  const calls=[];
  const chain={
    select(fields){calls.push(['select',fields]);return chain;},
@@ -19,7 +19,15 @@ function fixture({aal='aal2',rows=[],error=null,identity=true}={}){
  const client={auth:{
     async getUser(){calls.push('user');return{data:{user:identity?{id:'test-user'}:null},error:null};},
     mfa:{async getAuthenticatorAssuranceLevel(){calls.push('mfa');return{data:{currentLevel:aal},error:null};}},
-   },from(table){calls.push(['from',table]);assert.equal(table,'agent_run_status');return chain;}};
+   },from(table){
+     calls.push(['from',table]);
+     if(table==='memberships')return {
+       select(fields){calls.push(['select',fields]);return this;},
+       eq(field,value){calls.push(['eq',field,value]);return this;},
+       limit(n){calls.push(['limit',n]);return Promise.resolve({data:memberships,error:null});},
+     };
+     assert.equal(table,'agent_run_status');return chain;
+   }};
  return {client,calls};
 }
 test('QA registry preflight is authenticated and always read-only',async()=>{
@@ -30,7 +38,7 @@ test('QA registry preflight is authenticated and always read-only',async()=>{
  assert.equal(result.reviews_ready,false);
  assert.equal(result.models_ready,false);
  assert.equal(Object.isFrozen(result),true);
- assert.deepEqual(calls.filter(x=>Array.isArray(x)&&x[0]==='eq'),[['eq','project_id',PROJECT]]);
+ assert.deepEqual(calls.filter(x=>Array.isArray(x)&&x[0]==='eq'),[['eq','project_id',PROJECT],['eq','user_id','test-user'],['eq','project_id',PROJECT]]);
 });
 test('QA history limits columns, page size and scoped tenant',async()=>{
  const {client,calls}=fixture({rows:[run]});
@@ -80,4 +88,17 @@ test('duplicate run IDs fail closed without rendering multiple cards',async()=>{
  for(const rows of [[a,a],[a,b]]){
   await assert.rejects(qaAgentRuns(fixture({rows}).client,{qaUrl:QA_URL,projectId:PROJECT}),/duplicados/);
  }
+});
+
+test('empty registry never substitutes a verified tenant membership',async()=>{
+ for(const memberships of [[],[{project_id:PROJECT,user_id:'test-user',role:'viewer'}],
+   [{project_id:'other',user_id:'test-user',role:'coordinator'}],
+   [{project_id:PROJECT,user_id:'another',role:'admin'}],
+   Array(2).fill({project_id:PROJECT,user_id:'test-user',role:'admin'})]){
+   const {client,calls}=fixture({memberships});
+   await assert.rejects(qaAgentRegistryReadiness(client,{qaUrl:QA_URL,projectId:PROJECT}),/membresía activa/);
+   assert.equal(calls.some(x=>Array.isArray(x)&&x[0]==='from'&&x[1]==='agent_run_status'),false);
+ }
+ const {client}=fixture({memberships:[{project_id:PROJECT,user_id:'test-user',role:'coordinator'}],rows:[]});
+ assert.equal((await qaAgentRegistryReadiness(client,{qaUrl:QA_URL,projectId:PROJECT})).registry_ready,true);
 });

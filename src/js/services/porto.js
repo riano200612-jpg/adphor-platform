@@ -74,9 +74,27 @@ export function createPortoRepository(client, config) {
         throw Error('Informe semanal no coincide con la copropiedad.');
       return result;
     },
+    async countOpenForQa(project) {
+      const actor=await assertProject(project);
+      const result=await client.from('pilot_pqrs').select('id',{head:true,count:'exact'})
+        .eq('project_id',project).in('status',['open','assigned','in_progress']);
+      if(result?.error||!Number.isSafeInteger(result?.count)||result.count<0||await identity()!==actor)
+        throw Error('Conteo PQRS sin verificar.');
+      return Object.freeze({projectId:project,openCount:result.count});
+    },
     async list(project,status='') {
       await assertProject(project);let q=client.from('pilot_pqrs').select('*').eq('project_id',project).order('created_at',{ascending:false}).limit(200);
       if(status)q=q.eq('status',status);return checked(await q);
+    },
+    async readOwnPqrsCase(project,id) {
+      const actor=await assertProject(project);
+      if(typeof id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))
+        throw Error('Radicado no válido.');
+      const row=checked(await client.from('pilot_pqrs').select('id,project_id,created_by,status')
+        .eq('project_id',project).eq('created_by',actor).eq('id',id).maybeSingle());
+      if(row!==null&&(row?.project_id!==project||row?.id!==id||row?.created_by!==actor))
+        throw Error('El servicio no confirmó la pertenencia del radicado.');
+      return row;
     },
     async listAttention(project) {
       await assertProject(project);

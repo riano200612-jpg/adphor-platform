@@ -1,4 +1,5 @@
 import {qaDiagnosticAllowed,runQaDiagnosticAgents} from './services/qa-diagnostic-agents.js';
+import {planQaAgentFollowups} from './services/qa-agent-followups.js';
 
 const LABELS={ok:'Verificado',attention:'Revisar',blocked:'Bloqueado'};
 export function mountQaDiagnosticAgents(container,context){
@@ -21,16 +22,20 @@ export function mountQaDiagnosticAgents(container,context){
   status.textContent='Iniciando comprobaciones de QA…';
   const log=document.createElement('ol');log.className='qa-agent-watch-log';
   log.setAttribute('aria-label','Resultados de los agentes de verificación');
+  const tasks=document.createElement('ul');
+  tasks.className='qa-agent-followups';
+  tasks.setAttribute('aria-label','Próximas acciones por rol');
+  tasks.hidden=true;
   const note=document.createElement('p');note.className='muted';
   note.textContent='Resultados de esta sesión, sin persistencia de datos personales. Para la certificación de Cloudflare Access y procesos reales son necesarias pruebas E2E autorizadas.';
-  toolbar.append(rerun);section.append(heading,detail,toolbar,status,log,note);container.append(section);
+  toolbar.append(rerun);section.append(heading,detail,toolbar,status,tasks,log,note);container.append(section);
   let busy=false;
   const start=async()=>{
     if(!active()||busy)return;
-    busy=true;rerun.disabled=true;log.replaceChildren();
+    busy=true;rerun.disabled=true;log.replaceChildren();tasks.hidden=true;tasks.replaceChildren();
     status.textContent='Agentes revisando la copropiedad seleccionada…';
     try{
-      const report=await runQaDiagnosticAgents(context,{onStep:step=>{
+      const report=await runQaDiagnosticAgents(context,{isCurrent:active,onStep:step=>{
         if(!active())return;
         const li=document.createElement('li');li.className='qa-agent-watch-item';
         li.dataset.agent=step.id;li.dataset.status=step.status;
@@ -41,6 +46,23 @@ export function mountQaDiagnosticAgents(container,context){
         status.textContent='Completado: '+log.children.length+' comprobaciones';
       }});
       if(active()){
+        for(const action of planQaAgentFollowups(report.steps,context)){
+          const item=document.createElement('li');
+          const title=document.createElement('strong');
+          title.textContent=action.task;
+          const role=document.createElement('span');
+          role.textContent=action.role;
+          item.append(title,role);
+          if(action.page&&typeof context.onNavigate==='function'){
+            const button=document.createElement('button');
+            button.type='button';button.className='btn secondary';
+            button.textContent=action.button;
+            button.addEventListener('click',()=>{if(active())context.onNavigate(action.page);});
+            item.append(button);
+          }
+          tasks.append(item);
+        }
+        tasks.hidden=tasks.children.length===0;
         const issues=report.steps.filter(x=>x.status!=='ok').length;
         status.textContent='Ronda finalizada: '+report.steps.length+' verificaciones; '+issues+
           ' requieren atención o permanecen bloqueadas.';
