@@ -7,14 +7,14 @@ const QA_URL='https://qfctnnnnltghepwujpdm.supabase.co';
 const QA_ORIGIN='https://qa-pqrs-carrusel-integracion.adphor-platform.pages.dev';
 const noStore={'Cache-Control':'no-store, private','Content-Type':'application/json; charset=utf-8',
   'X-Content-Type-Options':'nosniff','Vary':'Origin'};
-function response(status,body,origin){
+function response(status:number,body:unknown,origin:string|null):Response{
   const headers={...noStore,...(origin===QA_ORIGIN?{
     'Access-Control-Allow-Origin':QA_ORIGIN,
     'Access-Control-Allow-Headers':'authorization, apikey, content-type',
     'Access-Control-Allow-Methods':'GET, OPTIONS'}:{})};
   return new Response(status===204?null:JSON.stringify(body),{status,headers});
 }
-function payloadFromVerifiedJwt(token){
+function payloadFromVerifiedJwt(token:string):{sub?:unknown;aal?:unknown;is_anonymous?:unknown}|null{
   try{const part=token.split('.')[1];if(!part)return null;
     return JSON.parse(atob(part.replace(/-/g,'+').replace(/_/g,'/')));
   }catch{return null;}
