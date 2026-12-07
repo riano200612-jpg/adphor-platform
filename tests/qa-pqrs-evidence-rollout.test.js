@@ -27,7 +27,7 @@ test('only the official Access-protected QA Integral origin can enable PQRS priv
 
 test('QA auth build signal is explicitly configuration-only and not a fake successful upload',()=>{
  const env={
-  VITE_SUPABASE_URL:QA_URL,VITE_SUPABASE_ANON_KEY:'synthetic-publishable',
+  VITE_SUPABASE_URL:QA_URL,VITE_SUPABASE_ANON_KEY:'sb_publishable_SYNTHETIC_PQRS_ONLY',
   VITE_REQUIRE_MFA:'true',VITE_PORTO_QA_ENABLED:'true',
   VITE_PORTO_STAGING_REF:QA_REF,VITE_QA_EVIDENCE_UPLOAD_ENABLED:'true'
  };

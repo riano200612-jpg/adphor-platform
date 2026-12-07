@@ -19,8 +19,12 @@ export function qaAuthPolicy({url, requireMfa, hostname=''}) {
   return {required: isolatedQa || requireMfa === 'true', isolatedQa};
 }
 
+export function qaPublishableKey(value) {
+ return typeof value==='string'&&/^sb_publishable_[A-Za-z0-9_-]{12,120}$/.test(value);
+}
+
 export function assertQaBuildAuth(env) {
-  if (env.VITE_SUPABASE_URL !== QA_URL || typeof env.VITE_SUPABASE_ANON_KEY !== 'string' || !env.VITE_SUPABASE_ANON_KEY.trim() || env.VITE_ADPHOR_QA_READONLY === 'true' || env.VITE_REQUIRE_MFA !== 'true'
+  if (env.VITE_SUPABASE_URL !== QA_URL || !qaPublishableKey(env.VITE_SUPABASE_ANON_KEY) || env.VITE_ADPHOR_QA_READONLY === 'true' || env.VITE_REQUIRE_MFA !== 'true'
       || env.VITE_PORTO_QA_ENABLED !== 'true' || env.VITE_PORTO_STAGING_REF !== QA_REF) {
     throw Error('QA_AUTH_CONFIG_BLOCKED: expected isolated QA URL/ref, mandatory MFA and QA enrollment flags.');
   }

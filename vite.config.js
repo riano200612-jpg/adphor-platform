@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite';
-import { assertQaBuildAuth, publicQaBuildConfig } from './src/js/services/qa-auth-policy.js';
+import { assertQaBuildAuth, publicQaBuildConfig, qaPublishableKey, QA_URL } from './src/js/services/qa-auth-policy.js';
+import { assertQaBrowserEnvironment, assertQaBrowserArtifacts } from './qa/security/qa-public-build-scan.mjs';
 import { fileURLToPath, URL } from 'node:url';
 
 // Public production branch may build the same vetted modern UI as protected QA.
@@ -37,12 +38,23 @@ const buildSha = /^[a-f0-9]{40}$/i.test(process.env.CF_PAGES_COMMIT_SHA || '')
   ? process.env.CF_PAGES_COMMIT_SHA.toLowerCase() : '';
 export default defineConfig(({mode}) => {
   const effectiveEnv={...loadEnv(mode,process.cwd(),''),...process.env};
+  const verifyQaOutput=!accessBootstrap&&(consolidatedQa||effectiveEnv.VITE_SUPABASE_URL===QA_URL);
   if(consolidatedQa && !accessBootstrap)assertQaBuildAuth(effectiveEnv);
+  if(verifyQaOutput){
+    if(!qaPublishableKey(effectiveEnv.VITE_SUPABASE_ANON_KEY))
+      throw Error('QA_AUTH_CONFIG_BLOCKED: the QA browser requires a publishable key.');
+    assertQaBrowserEnvironment(effectiveEnv);
+  }
   return {
-  ...((consolidatedQa && !accessBootstrap) ? {plugins:[{
-    name:'qa-auth-artifact-config',
-    generateBundle(){this.emitFile({type:'asset',fileName:'qa-auth-config.json',source:JSON.stringify(publicQaBuildConfig(effectiveEnv,{sha:buildSha,branch:process.env.CF_PAGES_BRANCH}))});},
-  }]} : {}),
+  ...(verifyQaOutput?{plugins:[
+    ...(consolidatedQa?[{
+      name:'qa-auth-artifact-config',
+      generateBundle(){this.emitFile({type:'asset',fileName:'qa-auth-config.json',source:JSON.stringify(publicQaBuildConfig(effectiveEnv,{sha:buildSha,branch:process.env.CF_PAGES_BRANCH}))});},
+    }]:[]),
+    {name:'qa-browser-output-security',apply:'build',async writeBundle(options){
+      await assertQaBrowserArtifacts(options.dir);
+    }}
+  ]}:{}),
   ...(accessBootstrap ? {
     root: fileURLToPath(new URL('./qa/access-bootstrap/', import.meta.url)),
     publicDir: false, envPrefix: [],

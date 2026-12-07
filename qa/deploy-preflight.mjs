@@ -1,3 +1,5 @@
+import {qaPublishableKey} from '../src/js/services/qa-auth-policy.js';
+import {assertQaBrowserEnvironment} from './security/qa-public-build-scan.mjs';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 export const target=JSON.parse(await readFile(new URL('./integration-target.json',import.meta.url),'utf8'));
@@ -7,7 +9,8 @@ export function assertReleaseContext(env){
  if(env.ADPHOR_QA_DEPLOY_ENABLED!=='true'||env.ADPHOR_QA_ACCESS_VERIFIED!=='true')throw Error('QA_RELEASE_BLOCKED: deployment and Access approval required');
  if(env.ADPHOR_QA_URL!==target.qaUrl||env.CLOUDFLARE_ACCOUNT_ID!==target.cloudflareAccountId)throw Error('QA_RELEASE_BLOCKED: exact target mismatch');
  if(env.VITE_SUPABASE_URL!==`https://${target.supabaseRef}.supabase.co`)throw Error('QA_RELEASE_BLOCKED: isolated QA database required');
- if(!env.VITE_SUPABASE_ANON_KEY?.startsWith('sb_publishable_'))throw Error('QA_RELEASE_BLOCKED: a publishable QA key is required');
+ if(!qaPublishableKey(env.VITE_SUPABASE_ANON_KEY))throw Error('QA_RELEASE_BLOCKED: a publishable QA key is required');
+ assertQaBrowserEnvironment(env);
  if(!env.CLOUDFLARE_API_TOKEN)throw Error('QA_RELEASE_BLOCKED: Cloudflare credential unavailable');
 }
 export function assertAccessRedirect(status,location){

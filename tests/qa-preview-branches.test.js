@@ -35,3 +35,11 @@ test('review preview remains blocked for missing security, wrong database, reado
   assert.match(result.stderr,/QA_(?:DEPLOY|AUTH_CONFIG)_BLOCKED/);
  }
 });
+
+test('QA Vite configuration blocks hidden privileged browser variables without exposing values',()=>{
+ const secret='sb_secret_'+'SYNTHETIC_NOT_A_TOKEN';
+ const result=run(candidate,{VITE_UNRELATED_SETTING:secret});
+ assert.notEqual(result.status,0);
+ assert.match(result.stderr,/QA_AUTH_CONFIG_BLOCKED/);
+ assert.equal((result.stdout+result.stderr).includes(secret),false);
+});
