@@ -46,8 +46,13 @@ export function startDiagnosticService(kind,{entry=new URL('./diagnostic-service
    closing=true;rejectAll(Error('Isolated service is closing'));
    closePromise=(async()=>{
     const started=performance.now();
-    // SIGTERM asks the child to close even if it is still initializing.
-    if(child.exitCode===null&&child.signalCode===null)child.kill('SIGTERM');
+    // Vite owns its signal handlers. Ask our worker to close via IPC first,
+    // so the worker controls cleanup and an orderly Vite shutdown is observable.
+    if(child.exitCode===null&&child.signalCode===null){
+     if(kind==='vite'&&child.connected){
+      child.send({type:'close'},error=>{if(error&&child.exitCode===null&&child.signalCode===null)child.kill('SIGTERM');});
+     }else child.kill('SIGTERM');
+    }
     let forced=false;
     const kill=setTimeout(()=>{forced=true;child.kill('SIGKILL');},5000);
     try{await exited;}finally{

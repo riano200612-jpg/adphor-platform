@@ -15,6 +15,7 @@ const close=async()=>{
  finally{loop.disable();if(process.connected)process.disconnect();}
 };
 process.once('SIGTERM',close);process.once('disconnect',close);
+process.on('message',message=>{if(kind==='vite'&&message?.type==='close')void close();});
 try{
  let repository,metadata={kind,pid:process.pid};
  if(kind==='sql'){
