@@ -6,8 +6,9 @@ const project='qa-property',caseId='a330278f-54b4-41e6-89a1-805086ec3df4';
 const actor='ff29397f-a90b-47ad-97ab-a299dfcbdd66';
 const file={name:'privado.pdf',type:'application/pdf',size:7,async arrayBuffer(){return Uint8Array.from([37,80,68,70,45,49,55]).buffer;}};
 
-function fixture({aal='aal2',role='admin',validCase=true,storageFailure=null}={}){
- const stored=[],uploads=[],calls=[];
+function fixture({aal='aal2',role='admin',validCase=true,storageFailure=null,failMetadataAt=null}={}){
+ const stored=[],uploads=[],calls=[],objects=new Set();
+ let metadataAttempts=0;
  const client={
   auth:{
    mfa:{getAuthenticatorAssuranceLevel:async()=>({data:{currentLevel:aal},error:null})},
@@ -32,7 +33,10 @@ function fixture({aal='aal2',role='admin',validCase=true,storageFailure=null}={}
     order(){return this},
     limit(){const rows=stored.filter(row=>Object.entries(this.filters).every(([k,v])=>row[k]===v));return {data:rows,error:null};},
     insert(row){this.toInsert=row;return this},
-    single(){const row=this.toInsert;stored.push({...row,created_at:'2026-11-13T12:00:00Z'});return {data:row,error:null}}
+    single(){
+      if(++metadataAttempts===failMetadataAt)return {data:null,error:{code:'XX000'}};
+      const row=this.toInsert;stored.push({...row,created_at:'2026-11-13T12:00:00Z'});return {data:row,error:null};
+    }
    };
    return query;
   },
@@ -40,14 +44,18 @@ function fixture({aal='aal2',role='admin',validCase=true,storageFailure=null}={}
    from(bucket){
     assert.equal(bucket,'qa-case-evidence');
     return {
-      async upload(path,blob,opts){uploads.push({path,blob,opts});return storageFailure
-        ?{data:null,error:storageFailure}:{data:{path},error:null};},
+      async upload(path,blob,opts){
+        uploads.push({path,blob,opts});
+        if(storageFailure)return {data:null,error:storageFailure};
+        if(objects.has(path))return {data:null,error:{statusCode:409}};
+        objects.add(path);return {data:{path},error:null};
+      },
       async createSignedUrl(path,expiry){assert.equal(expiry,90);return {data:{signedUrl:'https://qfctnnnnltghepwujpdm.supabase.co/storage/v1/object/sign/qa-case-evidence/'+path+'?token=synthetic'},error:null};}
     };
    }
   }
  };
- return {repo:createQaCaseEvidenceRepository(client),stored,uploads,calls};
+ return {repo:createQaCaseEvidenceRepository(client),stored,uploads,calls,objects};
 }
 test('private file fingerprint stays stable per user, case and file; changes across cases',async()=>{
  const first=await evidenceObjectId(file,project,caseId,actor);
@@ -107,4 +115,70 @@ test('progress callback error cannot undo confirmed metadata',async()=>{
  const x=fixture();
  const rows=await x.repo.uploadEvidence({projectId:project,caseId,files:[file],onProgress:()=>{throw Error('Unmounted UI');}});
  assert.equal(rows.length,1);assert.equal(x.stored.length,1);
+});
+
+const distinctPdf=n=>({name:`sintetico-${n}.pdf`,type:'application/pdf',size:2,
+ async arrayBuffer(){return Uint8Array.of(37,n).buffer;}});
+test('cumulative PQRS cap rejects the whole new selection before storage and still permits a full-case retry',async()=>{
+ const x=fixture();
+ const group=Array.from({length:4},(_,i)=>distinctPdf(i));
+ await x.repo.uploadEvidence({projectId:project,caseId,files:group});
+ await assert.rejects(x.repo.uploadEvidence({projectId:project,caseId,files:[distinctPdf(4),distinctPdf(5)]}),
+   /máximo de cinco archivos por radicado/i);
+ assert.equal(x.uploads.length,4);
+ assert.equal(x.stored.length,4);
+ await x.repo.uploadEvidence({projectId:project,caseId,files:[distinctPdf(4)]});
+ const response=await x.repo.uploadEvidence({projectId:project,caseId,files:[...group,distinctPdf(4)]});
+ assert.equal(response.length,5);
+ assert.equal(x.uploads.length,5);
+ assert.equal(x.stored.length,5);
+});
+test('duplicate content in a selection is rejected before uploads or false partial confirmations',async()=>{
+ const x=fixture();
+ await assert.rejects(x.repo.uploadEvidence({projectId:project,caseId,files:[distinctPdf(1),distinctPdf(1)]}),
+    /archivo repetido/i);
+ assert.equal(x.uploads.length,0);
+ assert.equal(x.stored.length,0);
+});
+
+test('interrupted second metadata write resumes the same two files, with no duplicate objects or associations',async()=>{
+ const x=fixture({failMetadataAt:2});
+ const batch=[distinctPdf(1),distinctPdf(2)];
+ const progress=[];
+ await assert.rejects(x.repo.uploadEvidence({projectId:project,caseId,files:batch,onProgress:s=>progress.push(s)}),
+    /sin enlace de seguimiento confirmado/);
+ assert.deepEqual(progress,[{completed:1,total:2}]);
+ assert.equal(x.objects.size,2);
+ assert.equal(x.stored.length,1);
+ const result=await x.repo.uploadEvidence({projectId:project,caseId,files:batch,onProgress:s=>progress.push(s)});
+ assert.equal(new Set(result.map(row=>row.id)).size,2);
+ assert.equal(x.objects.size,2,'Object already at path retained on 409');
+ assert.equal(x.stored.length,2);
+ assert.equal(x.uploads.length,3,'Already-linked file not reuploaded; pending file retried exactly once');
+ assert.deepEqual(progress.at(-1),{completed:2,total:2});
+});
+
+test('leaving the PQRS view prevents new uploads while preserving the confirmed file and radicado',async()=>{
+ const x=fixture();
+ const next={...file,name:'otra.pdf',async arrayBuffer(){return Uint8Array.from([37,80,68,70,45,49,56]).buffer;}};
+ const selection={projectId:project,caseId,files:[file,next]};
+ let active=true;
+ const progress=[];
+ await assert.rejects(x.repo.uploadEvidence({...selection,isCurrent:()=>active,onProgress:s=>{
+  progress.push(s);
+  active=false;
+ }}),/vista de la copropiedad/);
+ assert.deepEqual(progress,[{completed:1,total:2}]);
+ assert.equal(x.stored.length,1);
+ assert.equal(x.uploads.length,1);
+ assert.equal((await x.repo.uploadEvidence(selection)).length,2);
+ assert.equal(x.uploads.length,2);
+ assert.equal(x.stored.length,2);
+});
+
+test('inactive view stops before touching storage',async()=>{
+ const x=fixture();
+ await assert.rejects(x.repo.uploadEvidence({projectId:project,caseId,files:[file],isCurrent:()=>false}),/vista de la copropiedad/);
+ assert.equal(x.uploads.length,0);
+ assert.equal(x.stored.length,0);
 });

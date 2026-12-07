@@ -350,7 +350,9 @@ function renderPage() {
       original.style.maxWidth='100%';
       original.style.overflowX='auto';
       root.append(modern,original);
-      mountPqrs(modern,{projectName:project().name,repository:repo.mode==='demo'?demoPorto:repo.porto,projectId:state.projectId,members:team(),role:role()});
+      const selectedPqrsProperty=state.projectId, openedPqrsUser=state.user;
+      mountPqrs(modern,{projectName:project().name,repository:repo.mode==='demo'?demoPorto:repo.porto,projectId:state.projectId,members:team(),role:role(),
+        actorId:openedPqrsUser?.id,isCurrent:()=>state.page==='pqrs'&&state.projectId===selectedPqrsProperty&&state.user?.id===openedPqrsUser?.id});
       mountUnifiedPqrs(original,{repo,projectId:state.projectId,role:role(),hasInternalForm:true,environment:import.meta.env.VITE_ADPHOR_PORTAL_EXEC_URL||''});
     } else mountUnifiedPqrs($('page-content'),{repo,projectId:state.projectId,role:role(),environment:import.meta.env.VITE_ADPHOR_PORTAL_EXEC_URL||''});
     return;

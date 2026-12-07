@@ -3,11 +3,12 @@
 export function createPrivateEvidenceRepository(api) {
  if(typeof api?.putCaseEvidence!=='function')throw Error('API privada de evidencias no disponible');
  return {
-  async uploadEvidence({projectId,caseId,kind,files,onProgress}) {
+  async uploadEvidence({projectId,caseId,kind,files,onProgress,isCurrent=()=>true}) {
    if(!projectId||!caseId||!['pqrs','recorridos'].includes(kind))throw Error('Caso inválido');
    if(!Array.isArray(files)||!files.length)throw Error('Archivos requeridos');
    const results=[];
    for(const file of files) {
+    if(!isCurrent())throw Error('Cambió la vista de la copropiedad. Se conservaron los archivos confirmados.');
     let result;
     try {
       result=await api.putCaseEvidence({projectId,caseId,kind,file});

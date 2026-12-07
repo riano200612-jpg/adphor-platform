@@ -21,8 +21,8 @@ test('PQRS blocks concurrent submission and preserves confirmation if refresh fa
   await page.locator('form').evaluate(form => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
   expect(await page.evaluate(() => window.creates)).toBe(1);
   await page.evaluate(() => window.releaseCreate());
-  await expect(page.locator('[role=status]')).toContainText('Radicado: QA-123');
-  await expect(page.locator('[role=status]')).toContainText('No se pudo actualizar la lista');
+  await expect(page.locator('.pqrs-message[role=status]')).toContainText('Radicado: QA-123');
+  await expect(page.locator('.pqrs-message[role=status]')).toContainText('No se pudo actualizar la lista');
   await expect(page.locator('[type=submit]')).toBeEnabled();
 });
 
@@ -46,11 +46,11 @@ test('PQRS retries incomplete evidence using the confirmed case without duplicat
  await page.locator('form [name=description]').fill('Prueba sintética de reintento');
  await page.locator('input[type=file]').setInputFiles({name:'evidence.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7 QA synthetic')});
  await page.locator('[type=submit]').click();
- await expect(page.locator('[role=status]')).toContainText('Radicado: QA-456. Evidencias incompletas.');
+ await expect(page.locator('.pqrs-message[role=status]')).toContainText('Radicado: QA-456. Evidencias incompletas.');
  await expect(page.locator('[name=subject]')).toBeDisabled();
  await page.locator('[type=submit]').click();
- await expect(page.locator('[role=status]')).toContainText('Radicado: QA-456');
- await expect(page.locator('[role=status]')).not.toContainText('incompletas');
+ await expect(page.locator('.pqrs-message[role=status]')).toContainText('Radicado: QA-456');
+ await expect(page.locator('.pqrs-message[role=status]')).not.toContainText('incompletas');
  expect(await page.evaluate(()=>window.creates)).toBe(1);
  expect(await page.evaluate(()=>window.uploads)).toBe(2);
  await expect(page.locator('[name=subject]')).toBeEnabled();
@@ -74,8 +74,37 @@ test('PQRS refuses a fabricated file receipt without private storage and metadat
  await page.locator('form [name=description]').fill('Comprobación sintética de recibo incompleto');
  await page.locator('input[type=file]').setInputFiles({name:'proof.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7 synthetic')});
  await page.locator('[type=submit]').click();
- await expect(page.locator('[role=status]')).toContainText('Radicado: QA-FAKE-RECEIPT');
- await expect(page.locator('[role=status]')).toContainText('Evidencias incompletas');
+ await expect(page.locator('.pqrs-message[role=status]')).toContainText('Radicado: QA-FAKE-RECEIPT');
+ await expect(page.locator('.pqrs-message[role=status]')).toContainText('Evidencias incompletas');
  await expect(page.locator('[name=subject]')).toBeDisabled();
  expect(await page.evaluate(()=>window.evidenceCreateCalls)).toBe(1);
+});
+
+test('PQRS hands the still-active property guard to storage and stops after navigation',async({page})=>{
+ await page.goto('./');
+ await page.evaluate(async()=>{
+  const {mountPqrs}=await import('/adphor-platform/src/js/ui-pqrs.js');
+  document.body.innerHTML='<button id="switch-property">Cambiar copropiedad de prueba</button><main id="test-root"></main>';
+  const root=document.querySelector('#test-root');
+  document.getElementById('switch-property').onclick=()=>root.remove();
+  window.pqrsContextObservations=[];
+  const repo={localDemo:true,list:async()=>[],create:async()=>({id:'QA-GUARD',status:'open'}),
+   uploadEvidence:async({isCurrent,onProgress})=>{
+     window.pqrsContextObservations.push(isCurrent());
+     await new Promise(resolve=>{window.releaseQaUpload=resolve;});
+     window.pqrsContextObservations.push(isCurrent());
+     if(!isCurrent())throw Error('Cambió el contexto');
+     onProgress({completed:1,total:1});return [];
+   }};
+  mountPqrs(root,{projectId:'qa-test',repository:repo});
+ });
+ await page.locator('[name=subject]').fill('Solicitud de prueba');
+ await page.locator('form [name=description]').fill('Comprueba el cambio de copropiedad');
+ await page.locator('input[type=file]').setInputFiles({name:'evidence.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.7 synthetic')});
+ await page.locator('button[type=submit]').click();
+ await expect.poll(()=>page.evaluate(()=>window.pqrsContextObservations)).toEqual([true]);
+ await page.getByRole('button',{name:'Cambiar copropiedad de prueba'}).click();
+ await page.evaluate(()=>window.releaseQaUpload());
+ await expect.poll(()=>page.evaluate(()=>window.pqrsContextObservations)).toEqual([true,false]);
+ await expect(page.locator('#test-root')).toHaveCount(0);
 });

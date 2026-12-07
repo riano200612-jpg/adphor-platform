@@ -1,8 +1,9 @@
+import {pqrsResumeStore,verifiedPqrsToResume} from './services/pqrs-resume.js';
 import {uploadPrivateEvidence} from './services/private-evidence.js';
 import {mountWeeklyPqrs} from './ui-pqrs-weekly.js';
 import {mountPqrsRouteReadiness} from './ui-pqrs-route-readiness.js';
 import {mountRecipientReviewRequest} from './ui-pqrs-recipient-review.js';
-import { validateQaEvidence } from './services/qa-evidence-policy.js';
+import { QA_EVIDENCE_MAX_BYTES, QA_EVIDENCE_MAX_FILES, QA_EVIDENCE_TYPES, validateQaEvidence } from './services/qa-evidence-policy.js';
 import { verifyPqrsListScope } from './services/qa-pqrs-list-scope.js';
 export function pqrsDraftGuidance(form) {
   if(form.elements.subject.value.trim().length<3) return 'Escribe un asunto de al menos tres caracteres.';
@@ -11,8 +12,8 @@ export function pqrsDraftGuidance(form) {
 }
 
 // Uses the current ADPHOR shell/styles; all untrusted strings rendered as text.
-export function mountPqrs(root,{repository,projectId,members=[],role,projectName=projectId}) {
-  root.innerHTML='<section class="panel pqrs-page"><div class="pqrs-header"><div><p class="pqrs-kicker">CENTRO DE ATENCIÓN · ADPHOR</p><h2>Peticiones, quejas, reclamos y sugerencias</h2><p class="pqrs-subtitle">Radica y consulta solicitudes de tu copropiedad en un solo lugar.</p></div><button type="button" class="pqrs-new" data-new>+ Nueva PQRS</button></div><p role="status" class="pqrs-message" aria-live="polite"></p><div class="pqrs-toolbar"><label>Filtrar por estado <select data-filter><option value="">Todos</option><option>open</option><option>assigned</option><option>in_progress</option><option>resolved</option><option>closed</option></select></label><button type="button" class="pqrs-refresh" data-refresh>Actualizar lista</button></div><form class="pqrs-form" id="pqrs-create-form"><div class="pqrs-form-title"><h3>Radicar nueva solicitud</h3><p>Completa los datos necesarios para identificar y gestionar el caso.</p></div><div class="pqrs-fields"><label>Tipo<select name="kind"><option value="peticion">Petición</option><option value="queja">Queja</option><option value="reclamo">Reclamo</option><option value="sugerencia">Sugerencia</option></select></label><label>Asunto<input name="subject" required minlength="3" maxlength="200"></label><label>Torre<input name="tower" maxlength="40" placeholder="Ej. Torre 1"></label><label>Apartamento<input name="apartment" maxlength="40" placeholder="Ej. 402"></label><label>Propietario o solicitante<input name="owner" maxlength="120" placeholder="Nombre autorizado"></label><label class="pqrs-wide">Descripción del caso<textarea name="description" required minlength="3" maxlength="6000" rows="4" placeholder="Describe qué sucedió y qué solución necesitas"></textarea></label></div><div class="pqrs-evidence"><label for="pqrs-evidence-files" class="pqrs-evidence-label">📎 Adjuntar evidencia: fotos, videos o documentos</label><input id="pqrs-evidence-files" name="evidence" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,application/pdf" multiple><p class="pqrs-upload-note">Selecciona hasta 5 archivos de máximo 20 MB cada uno. La carga privada estará disponible cuando se habilite el servicio de adjuntos QA.</p><ul class="pqrs-evidence-list" aria-live="polite"></ul><div class="pqrs-evidence-preview" role="group" aria-label="Vista previa local de evidencias"></div><button type="button" class="btn secondary pqrs-evidence-clear" data-clear-evidence hidden>Quitar adjuntos seleccionados</button></div><div class="pqrs-actions"><button type="submit" class="pqrs-submit">Enviar solicitud PQRS</button></div></form><div class="pqrs-list-head"><h3>Solicitudes registradas</h3><p>Consulta su estado y seguimiento.</p></div><div data-cases class="pqrs-cases"></div></section>';
+export function mountPqrs(root,{repository,projectId,members=[],role,projectName=projectId,actorId,isCurrent=()=>true}) {
+  root.innerHTML='<section class="panel pqrs-page"><div class="pqrs-header"><div><p class="pqrs-kicker">CENTRO DE ATENCIÓN · ADPHOR</p><h2>Peticiones, quejas, reclamos y sugerencias</h2><p class="pqrs-subtitle">Radica y consulta solicitudes de tu copropiedad en un solo lugar.</p></div><button type="button" class="pqrs-new" data-new>+ Nueva PQRS</button></div><p role="status" class="pqrs-message" aria-live="polite"></p><div class="pqrs-toolbar"><label>Filtrar por estado <select data-filter><option value="">Todos</option><option>open</option><option>assigned</option><option>in_progress</option><option>resolved</option><option>closed</option></select></label><button type="button" class="pqrs-refresh" data-refresh>Actualizar lista</button></div><form class="pqrs-form" id="pqrs-create-form"><div class="pqrs-form-title"><h3>Radicar nueva solicitud</h3><p>Completa los datos necesarios para identificar y gestionar el caso.</p></div><div class="pqrs-fields"><label>Tipo<select name="kind"><option value="peticion">Petición</option><option value="queja">Queja</option><option value="reclamo">Reclamo</option><option value="sugerencia">Sugerencia</option></select></label><label>Asunto<input name="subject" required minlength="3" maxlength="200"></label><label>Torre<input name="tower" maxlength="40" placeholder="Ej. Torre 1"></label><label>Apartamento<input name="apartment" maxlength="40" placeholder="Ej. 402"></label><label>Propietario o solicitante<input name="owner" maxlength="120" placeholder="Nombre autorizado"></label><label class="pqrs-wide">Descripción del caso<textarea name="description" required minlength="3" maxlength="6000" rows="4" placeholder="Describe qué sucedió y qué solución necesitas"></textarea></label></div><div class="pqrs-evidence"><label for="pqrs-evidence-files" class="pqrs-evidence-label">📎 Adjuntar evidencia: fotos, videos o documentos</label><input id="pqrs-evidence-files" name="evidence" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,application/pdf" multiple><p id="pqrs-upload-note" class="pqrs-upload-note"></p><p id="pqrs-evidence-error" role="alert"></p><ul class="pqrs-evidence-list" aria-live="polite"></ul><div class="pqrs-evidence-preview" role="group" aria-label="Vista previa local de evidencias"></div><button type="button" class="btn secondary pqrs-evidence-clear" data-clear-evidence hidden>Quitar adjuntos seleccionados</button><div data-pqrs-pending hidden><p>El radicado y los archivos confirmados se conservan. Si recargas, vuelve a seleccionar los archivos pendientes. El portal no guarda copias locales de los adjuntos.</p><button type="button" class="btn secondary" data-leave-pending>Dejar adjuntos pendientes y conservar radicado</button></div></div><div class="pqrs-actions"><button type="submit" class="pqrs-submit">Enviar solicitud PQRS</button></div></form><div class="pqrs-list-head"><h3>Solicitudes registradas</h3><p>Consulta su estado y seguimiento.</p></div><div data-cases class="pqrs-cases"></div></section>';
   const message=root.querySelector('[role=status]'),list=root.querySelector('[data-cases]'),filter=root.querySelector('[data-filter]');
   if(['admin','coordinator'].includes(role) && typeof repository.routeReadiness==='function') {
     const routeRoot=document.createElement('section');
@@ -65,7 +66,7 @@ export function mountPqrs(root,{repository,projectId,members=[],role,projectName
     if(target instanceof HTMLElement)target.setAttribute('aria-invalid','true');
   },true);
   form.addEventListener('input',event=>{
-    if(event.target instanceof HTMLElement)event.target.removeAttribute('aria-invalid');
+    if(event.target instanceof HTMLElement&&event.target.name!=='evidence')event.target.removeAttribute('aria-invalid');
     if(form.elements.subject.validity.valid&&form.elements.description.validity.valid)fieldError.textContent='';
   });
   const guide=document.createElement('details');
@@ -89,7 +90,15 @@ export function mountPqrs(root,{repository,projectId,members=[],role,projectName
   const clearEvidence=root.querySelector('[data-clear-evidence]');
   const evidencePreview=root.querySelector('.pqrs-evidence-preview');
   let previewUrls=[];
-  if(typeof repository.uploadEvidence==='function')root.querySelector('.pqrs-upload-note').textContent='Hasta 5 archivos de máximo 20 MB cada uno. Se requiere confirmación del almacenamiento y de la asociación al radicado.';
+  const evidenceError=root.querySelector('#pqrs-evidence-error');
+  evidenceInput.setAttribute('aria-describedby','pqrs-upload-note pqrs-evidence-error');
+  if(typeof repository.uploadEvidence==='function')root.querySelector('.pqrs-upload-note').textContent=
+    `Hasta ${QA_EVIDENCE_MAX_FILES} archivos de ${QA_EVIDENCE_MAX_BYTES/1048576} MiB cada uno. Se confirmará que quedaron asociados al radicado.`;
+  function showEvidenceError(text=''){
+    evidenceError.textContent=text;
+    if(text)evidenceInput.setAttribute('aria-invalid','true');
+    else evidenceInput.removeAttribute('aria-invalid');
+  }
   function clearPreviews(){for(const url of previewUrls)URL.revokeObjectURL(url);previewUrls=[];evidencePreview.replaceChildren();}
   function addPreview(file){
     if(!file.type.startsWith('image/')&&!file.type.startsWith('video/'))return;
@@ -99,18 +108,34 @@ export function mountPqrs(root,{repository,projectId,members=[],role,projectName
     if(media.tagName==='VIDEO'){media.controls=true;media.preload='metadata';}
     evidencePreview.append(media);
   }
-  clearEvidence.onclick=()=>{clearPreviews();evidenceInput.value='';evidenceList.replaceChildren();clearEvidence.hidden=true;message.textContent='Adjuntos retirados. Puedes radicar sin evidencia.';};
+  clearEvidence.onclick=()=>{clearPreviews();evidenceInput.value='';evidenceList.replaceChildren();showEvidenceError();clearEvidence.hidden=true;message.textContent='Adjuntos retirados. Puedes radicar sin evidencia.';};
   function selectedEvidence(){
     return validateQaEvidence(evidenceInput.files);
   }
   evidenceInput.onchange=()=>{
-    evidenceList.replaceChildren();clearPreviews();
+    evidenceList.replaceChildren();clearPreviews();showEvidenceError();
     try{
       const files=selectedEvidence();
-      for(const file of files){const li=document.createElement('li');li.textContent=file.name+' · '+(file.size/1048576).toFixed(1)+' MB';evidenceList.append(li);addPreview(file);}
+      for(const file of files){const li=document.createElement('li');li.textContent=file.name+' · '+(file.size/1048576).toFixed(1)+' MiB';evidenceList.append(li);addPreview(file);}
       clearEvidence.hidden=!files.length;
       message.textContent=files.length?(typeof repository.uploadEvidence==='function'?'Evidencias seleccionadas. Se confirmará su asociación antes de finalizar el envío.':'Evidencias seleccionadas. La subida privada todavía no está habilitada en este entorno.'):'';
-    }catch(error){clearPreviews();message.textContent=error.message;evidenceInput.value='';clearEvidence.hidden=true;}
+    }catch(error){
+      clearPreviews();
+      const selection=Array.from(evidenceInput.files||[]);
+      let reason=error.message;
+      if(selection.length>QA_EVIDENCE_MAX_FILES){
+        reason=`Seleccionaste ${selection.length} archivos. El máximo es ${QA_EVIDENCE_MAX_FILES}.`;
+      }else{
+        const invalid=selection.find(file=>file.size<1||file.size>QA_EVIDENCE_MAX_BYTES||!QA_EVIDENCE_TYPES.includes(file.type));
+        if(invalid)reason=invalid.size<1?`El archivo «${invalid.name}» está vacío.`:
+          invalid.size>QA_EVIDENCE_MAX_BYTES?`«${invalid.name}» supera el máximo de ${QA_EVIDENCE_MAX_BYTES/1048576} MiB.`:
+          `El formato de «${invalid.name}» no está permitido. Usa JPG, PNG, WebP, MP4, WebM o PDF.`;
+      }
+      const correction=reason+' Selecciona otros archivos o pulsa «Quitar adjuntos seleccionados» para continuar sin ellos.';
+      showEvidenceError(correction);
+      message.textContent='';
+      clearEvidence.hidden=false;
+    }
   };
 
   const context=document.createElement('p');context.className='pqrs-context';context.textContent='Copropiedad: '+projectName;form.querySelector('.pqrs-form-title').after(context);
@@ -267,45 +292,167 @@ export function mountPqrs(root,{repository,projectId,members=[],role,projectName
     if(!rows.length)list.append(el('p','Aún no hay solicitudes visibles. Radica una nueva PQRS o cambia el filtro.'));
     return `${rows.length} solicitudes consultadas · ${repository.localDemo?'Demostración local, no PostgreSQL':'Lectura del servicio PostgreSQL'}`;
   }
-  let submitting=false, pendingCase=null, lockedControls=[];
+  let submitting=false, pendingCase=null, lockedControls=[], resumed=false;
+  const pendingActions=form.querySelector('[data-pqrs-pending]');
+  const leavePending=pendingActions.querySelector('[data-leave-pending]');
+  const pickerAvailable=typeof repository.uploadEvidence==='function';
+  const active=()=>form.isConnected&&isCurrent();
+  let sessionStorageForResume;
+  try{sessionStorageForResume=root.ownerDocument.defaultView.sessionStorage;}catch{/* not available */}
+  const resumeEnabled=pickerAvailable&&typeof repository.readOwnPqrsCase==='function';
+  const resumeStore=pqrsResumeStore({storage:resumeEnabled?sessionStorageForResume:null,actorId,projectId});
+  const scope=caseId=>({caseId,projectId,actorId});
+  const button=form.querySelector('[type="submit"]');
+  function lockFields(){
+    if(lockedControls.length)return;
+    lockedControls=[...form.querySelectorAll('input:not([type=file]),select,textarea')].filter(control=>!control.disabled);
+    for(const control of lockedControls)control.disabled=true;
+  }
+  const resumePanel=el('section','');
+  resumePanel.hidden=true;
+  resumePanel.dataset.pqrsResume='';
+  resumePanel.setAttribute('aria-label','Recuperación de adjuntos PQRS');
+  const notice=el('p','Hay un envío de adjuntos pendiente en esta sesión. Puedes retomarlo sin crear otro radicado.');
+  notice.setAttribute('role','status');
+  const resumeButton=el('button','Retomar adjuntos pendientes');
+  const dismissButton=el('button','Dejar adjuntos pendientes y continuar');
+  for(const control of [resumeButton,dismissButton]){
+    control.type='button';control.className='btn secondary';
+  }
+  resumePanel.append(notice,resumeButton,dismissButton);
+  form.querySelector('.pqrs-form-title').after(resumePanel);
+  let resumeId=resumeStore.read();
+  if(resumeId){resumePanel.hidden=false;button.disabled=true;}
+  dismissButton.onclick=()=>{
+    if(submitting)return;
+    resumeStore.clear();resumeId=null;
+    resumePanel.hidden=true;button.disabled=false;
+    message.textContent='Se cerró la recuperación local. El radicado y sus archivos confirmados no se modificaron.';
+    button.focus();
+  };
+  resumeButton.onclick=async()=>{
+    if(!resumeId||submitting||!active())return;
+    const requested=resumeId;
+    submitting=true;resumeButton.disabled=true;dismissButton.disabled=true;
+    notice.textContent='Verificando el radicado y tu acceso…';
+    try{
+      const row=await repository.readOwnPqrsCase(projectId,requested);
+      if(!active()||resumeId!==requested)return;
+      if(!verifiedPqrsToResume(row,scope(requested))){
+        notice.textContent='No se puede retomar este radicado con la sesión actual. No se cargaron archivos.';
+        return;
+      }
+      pendingCase=row;resumed=true;resumeId=null;
+      resumePanel.hidden=true;
+      lockFields();
+      pendingActions.hidden=false;
+      message.textContent=`Radicado: ${row.id}. Vuelve a seleccionar los archivos que falten. No se crearán solicitudes nuevas.`;
+      button.textContent='Adjuntar al radicado existente';
+      button.disabled=false;
+      evidenceInput.focus();
+    }catch{
+      if(active())notice.textContent='No pudimos verificar el radicado. Reintenta sin enviar una solicitud nueva.';
+    }finally{
+      submitting=false;resumeButton.disabled=false;dismissButton.disabled=false;
+    }
+  };
+  function resetDraft(){
+    pendingCase=null;resumed=false;resumeId=null;
+    resumeStore.clear();resumePanel.hidden=true;button.textContent='Enviar solicitud PQRS';
+    requestId=crypto.randomUUID();
+    form.reset();clearPreviews();evidenceList.replaceChildren();showEvidenceError();clearEvidence.hidden=true;
+    pendingActions.hidden=true;
+  }
+  function unlockDraft(){
+    for(const control of lockedControls)control.disabled=false;
+    lockedControls=[];
+    if(pickerAvailable)evidenceInput.disabled=false;
+    clearEvidence.disabled=false;
+  }
+  leavePending.onclick=()=>{
+    if(submitting||!pendingCase)return;
+    const savedId=pendingCase.id;
+    resetDraft();unlockDraft();
+    run(async()=>{
+      const confirmation=`Radicado ${savedId} conservado. Se detuvo el envío de adjuntos: los archivos confirmados siguen asociados; los demás quedan pendientes.`;
+      try{await load();}catch{return confirmation+' Pulsa Actualizar lista para consultarlo.';}
+      return confirmation;
+    });
+  };
   form.onsubmit=e=>{
     e.preventDefault();
-    if(submitting)return;
+    if(submitting||resumeId||!active())return;
+    if(!pendingCase){
+      const stored=resumeStore.read();
+      if(stored){
+        resumeId=stored;resumePanel.hidden=false;button.disabled=true;
+        notice.textContent='Hay un envío de adjuntos pendiente. Retómalo o cierra la recuperación local.';
+        resumeButton.focus();
+        return;
+      }
+    }
+    if(evidenceError.textContent){
+      message.textContent='No se envió la PQRS. Corrige la selección de adjuntos antes de continuar.';
+      evidenceInput.focus();
+      return;
+    }
+    if(resumed&&!evidenceInput.files?.length){
+      message.textContent='Selecciona los archivos pendientes o vuelve al listado sin adjuntar.';
+      evidenceInput.focus();
+      return;
+    }
     submitting=true;
-    const button=form.querySelector('[type="submit"]');
+    pendingActions.hidden=true;
+    if(pickerAvailable)evidenceInput.disabled=true;
+    clearEvidence.disabled=true;
     button.disabled=true;
     run(async()=>{
       const files=selectedEvidence();
       if(files.length&&typeof repository.uploadEvidence!=='function')throw Error('No se puede radicar con adjuntos: el almacenamiento privado de evidencias PQRS no está habilitado todavía. Retira los archivos para continuar sin evidencia.');
       const payload=Object.fromEntries(new FormData(form));delete payload.evidence;
-      if(!lockedControls.length){lockedControls=[...form.querySelectorAll('input:not([type=file]),select,textarea')].filter(control=>!control.disabled);for(const control of lockedControls)control.disabled=true;}
+      lockFields();
       const saved=pendingCase||await repository.create(projectId,payload,requestId);
       if(!saved?.id)throw Error('El servicio no confirmó el radicado. Conserva los datos y vuelve a intentar.');
       pendingCase=saved;
       let confirmedFiles=0;
       if(files.length){
+        if(resumeEnabled&&verifiedPqrsToResume(saved,scope(saved.id)))resumeStore.save(saved.id);
+        if(!active())return;
+        if(resumed){
+          pendingActions.hidden=false;
+          let row;
+          try{row=await repository.readOwnPqrsCase(projectId,saved.id);}
+          catch{throw Error('No se pudo volver a verificar el radicado. No se cargaron archivos.');}
+          if(!active())return;
+          if(!verifiedPqrsToResume(row,scope(saved.id)))throw Error('El radicado ya no está disponible para adjuntar. No se cargaron archivos.');
+        }
         // Count only storage objects with confirmed private metadata.
         // A failed upload preserves the radicado and selected files for safe retry.
         try{
-          await uploadPrivateEvidence({repository,projectId,caseId:saved.id,files,
+          await uploadPrivateEvidence({repository,projectId,caseId:saved.id,files,isCurrent:active,
             onProgress:({completed,total})=>{
               if(Number.isSafeInteger(completed)&&completed>=0&&completed<=files.length&&total===files.length){
                 confirmedFiles=completed;
-                if(root.isConnected)message.textContent=`Radicado ${saved.id} guardado. Evidencias privadas confirmadas: ${completed} de ${total}.`;
+                if(active())message.textContent=`Radicado ${saved.id} guardado. Evidencias privadas confirmadas: ${completed} de ${total}.`;
               }
             }
           });
         }catch(error){
-          throw Error(`Radicado: ${saved.id}. Evidencias incompletas. ${confirmedFiles} de ${files.length} archivos confirmados. Conserva los adjuntos y reintenta: ${error.message}`);
+          pendingActions.hidden=false;
+          throw Error(`Radicado: ${saved.id}. Evidencias incompletas. ${confirmedFiles} de ${files.length} archivos confirmados. Reintenta con los mismos adjuntos sin crear otro radicado. ${error.message}`);
         }
       }
-      pendingCase=null;
-      requestId=crypto.randomUUID();
-      form.reset();clearPreviews();evidenceList.replaceChildren();clearEvidence.hidden=true;
+      if(!active())return;
+      resetDraft();
       const confirmation=`Radicado: ${saved.id} · ${statusLabels[saved.status]||saved.status}. ${files.length?(files.length===1?'1 evidencia privada confirmada. ':files.length+' evidencias privadas confirmadas. '):''}${repository.localDemo?'Guardado solo en este navegador. No se modificó PostgreSQL.':'Registro confirmado por PostgreSQL.'}`;
       try{await load();}catch{return confirmation+' No se pudo actualizar la lista. Pulsa Actualizar lista para consultar el radicado.';}
       return confirmation;
-    }).finally(()=>{if(!pendingCase){for(const control of lockedControls)control.disabled=false;lockedControls=[];}submitting=false;button.disabled=false;});
+    }).finally(()=>{
+      if(!pendingCase)unlockDraft();
+      else if(resumed&&active()){evidenceInput.disabled=false;clearEvidence.disabled=false;}
+      submitting=false;
+      button.disabled=false;
+    });
   };
   root.querySelector('[data-new]').onclick=()=>{root.querySelector('form').scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});root.querySelector('form [name=kind]').focus();};
   root.querySelector('[data-refresh]').onclick=()=>run(load);filter.onchange=()=>run(load);run(load);

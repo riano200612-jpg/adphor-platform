@@ -1,4 +1,4 @@
-import {validateQaEvidence} from './qa-evidence-policy.js';
+import {QA_EVIDENCE_MAX_FILES,validateQaEvidence} from './qa-evidence-policy.js';
 
 const QA_URL='https://qfctnnnnltghepwujpdm.supabase.co';
 const BUCKET='qa-case-evidence';
@@ -68,20 +68,43 @@ export function createQaCaseEvidenceRepository(client,{url=QA_URL}={}){
   if(row.id!==id)throw Error('El archivo solicitado no corresponde a la evidencia.');
   return row;
  }
+ async function listCaseEvidence(projectId,caseId){
+   const rows=checked(await client.from('qa_case_evidence')
+    .select('id,project_id,case_id,storage_bucket,storage_path,media_type,file_bytes,created_at,uploaded_by')
+    .eq('project_id',projectId).eq('case_id',caseId)
+    .order('created_at',{ascending:true}).order('id',{ascending:true}).limit(51));
+   if(!Array.isArray(rows)||rows.length>50)
+    throw Error('La consulta de evidencias es incompleta o no autorizada.');
+   const verified=rows.map(row=>validateQaCaseEvidenceRow(row,projectId,caseId));
+   if(new Set(verified.map(row=>row.id)).size!==verified.length)
+    throw Error('El listado de evidencias contiene identificadores duplicados.');
+   return verified;
+ }
  return {
-  async uploadEvidence({projectId,caseId,kind='pqrs',files,onProgress}){
+  async uploadEvidence({projectId,caseId,kind='pqrs',files,onProgress,isCurrent=()=>true}){
    scoped(projectId,caseId,kind);
    const selected=validateQaEvidence(files);
    if(!selected.length)throw Error('Selecciona una evidencia válida.');
+   const requireCurrent=()=>{if(!isCurrent())throw Error('Cambió la vista de la copropiedad. Se conservaron los archivos confirmados.');};
+   requireCurrent();
    const actor=await authorize(projectId,caseId);
+   // Compute the entire batch first: no partial write when this batch cannot fit.
+   const planned=[];
+   for(const file of selected)planned.push({file,id:await evidenceObjectId(file,projectId,caseId,actor)});
+   const selectedIds=new Set(planned.map(item=>item.id));
+   if(selectedIds.size!==planned.length)throw Error('Archivo repetido en la selección. Selecciona cada archivo una sola vez.');
+   const existing=new Set((await listCaseEvidence(projectId,caseId)).map(row=>row.id));
+   const newFiles=planned.filter(item=>!existing.has(item.id)).length;
+   if(newFiles>0&&existing.size+newFiles>QA_EVIDENCE_MAX_FILES)
+     throw Error('Se alcanzaría más del máximo de cinco archivos por radicado. Conserva los adjuntos confirmados.');
    const confirmed=[];
    const notify=()=>{
      if(typeof onProgress==='function')try{
        onProgress({completed:confirmed.length,total:selected.length});
      }catch{/* Visual progress must never invalidate persisted evidence. */}
    };
-   for(const file of selected){
-    const id=await evidenceObjectId(file,projectId,caseId,actor);
+   for(const {file,id} of planned){
+    requireCurrent();
     const path=[projectId,'pqrs',caseId,actor,id+'.'+EXT[file.type]].join('/');
     const previous=await readEvidence(projectId,caseId,id);
     if(previous){
@@ -91,6 +114,8 @@ export function createQaCaseEvidenceRepository(client,{url=QA_URL}={}){
       notify();
       continue;
     }
+    requireCurrent();
+    // Finish linking any upload already started before checking the next file.
     const uploaded=await client.storage.from(BUCKET).upload(path,file,{upsert:false,contentType:file.type,cacheControl:'0'});
     // A retry may find the object already written but its metadata still pending.
     if(uploaded.error && String(uploaded.error.statusCode??uploaded.error.status)!=='409')
@@ -111,16 +136,7 @@ export function createQaCaseEvidenceRepository(client,{url=QA_URL}={}){
   },
   async listEvidence(projectId,caseId){
    await authorize(projectId,caseId);
-   const rows=checked(await client.from('qa_case_evidence')
-    .select('id,project_id,case_id,storage_bucket,storage_path,media_type,file_bytes,created_at,uploaded_by')
-    .eq('project_id',projectId).eq('case_id',caseId)
-    .order('created_at',{ascending:true}).order('id',{ascending:true}).limit(51));
-   if(!Array.isArray(rows)||rows.length>50)
-    throw Error('La consulta de evidencias es incompleta o no autorizada.');
-   const verified=rows.map(row=>validateQaCaseEvidenceRow(row,projectId,caseId));
-   if(new Set(verified.map(row=>row.id)).size!==verified.length)
-    throw Error('El listado de evidencias contiene identificadores duplicados.');
-   return verified;
+   return listCaseEvidence(projectId,caseId);
   },
   async signedEvidence(projectId,caseId,id){
    await authorize(projectId,caseId);
