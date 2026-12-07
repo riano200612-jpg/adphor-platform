@@ -78,3 +78,21 @@ test('Pending response cannot be shown after the current property becomes inacti
  await page.evaluate(()=>{window.qaCurrent=false;window.qaResolve([]);});
  await expect(page.locator('[data-qa-calendar-probe-result]')).not.toContainText('respuesta de Google Calendar freeBusy');
 });
+
+test('Private database success does not claim Google Calendar availability',async({page,baseURL})=>{
+ const moduleUrl=new URL('src/js/ui-qa-calendar-probe.js',baseURL).href;
+ await page.route('**/private-calendar-status',route=>route.fulfill({
+  contentType:'text/html',
+  body:`<!doctype html><main></main><script type="module">
+    import {mountQaCalendarProbe} from '${moduleUrl}';
+    mountQaCalendarProbe(document.querySelector('main'),{
+      role:'admin',projectId:'fixture',repo:{mode:'cloud',privateCalendarOnly:true,checkCalendarOAuthDatabase:async()=>{}}
+    });
+  </script>`
+ }));
+ await page.goto(new URL('private-calendar-status',baseURL).href);
+ await expect(page.getByText(/Disponibilidad sin verificar/)).toBeVisible();
+ await page.getByRole('button',{name:'Comprobar acceso a Supabase (QA)'}).click();
+ await expect(page.getByText('Supabase y permisos de QA verificados. Disponibilidad sin verificar en Google Calendar.')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Conectar Google Calendar (piloto)'})).toHaveCount(0);
+});

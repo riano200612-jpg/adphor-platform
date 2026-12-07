@@ -15,7 +15,11 @@ export function pqrsPortalRoute(base,route){
   return url.toString();
 }
 const el=(tag,txt)=>{const v=document.createElement(tag);if(txt!==undefined)v.textContent=String(txt);return v;};
-export function mountUnifiedPqrs(root,{repo,projectId,role,environment='',storage=window.localStorage,open=(url)=>window.open(url,'_blank','noopener,noreferrer')}={}){
+export function pqrsOriginalFallback({hasInternalForm=false,failed=false}={}){
+ const status=failed?'No se pudo cargar el portal original.':'No se ha verificado la carga del portal original.';
+ return status+' '+(hasInternalForm?'Usa el formulario interno de ADPHOR o abre el portal original en otra pestaña.':'Abre el portal original en otra pestaña.');
+}
+export function mountUnifiedPqrs(root,{repo,projectId,role,environment='',hasInternalForm=false,storage=window.localStorage,open=(url)=>window.open(url,'_blank','noopener,noreferrer')}={}){
  root.replaceChildren();
  const page=el('section');page.className='panel pqrs-page';
  const eyebrow=el('p','CENTRO DE ATENCIÓN · ADPHOR');eyebrow.className='eyebrow';
@@ -58,8 +62,8 @@ export function mountUnifiedPqrs(root,{repo,projectId,role,environment='',storag
      preview.replaceChildren(el('p','Formulario original pendiente de conexión. No se perderán ni crearán radicados desde esta vista.'));launch.disabled=true;
      return;
    }
-   try{currentUrl=pqrsPortalRoute(base,selected);frame.onerror=()=>{notice.textContent='No se pudo cargar el formulario original. Para registrar tu solicitud, utiliza el formulario interno de ADPHOR.';};frame.src=currentUrl;preview.replaceChildren(frame,fallback);launch.disabled=false;copyTracking.disabled=false;
-       notice.textContent='Enlace configurado. No se ha podido verificar el formulario original. Para registrar tu solicitud, utiliza el formulario interno de ADPHOR.';}
+   try{currentUrl=pqrsPortalRoute(base,selected);frame.onerror=()=>{notice.textContent=pqrsOriginalFallback({hasInternalForm,failed:true});};frame.src=currentUrl;preview.replaceChildren(frame,fallback);launch.disabled=false;copyTracking.disabled=false;
+       notice.textContent=pqrsOriginalFallback({hasInternalForm});}
    catch(err){notice.textContent=err.message;launch.disabled=true;}
  }
  for(const [id,label] of tabs){

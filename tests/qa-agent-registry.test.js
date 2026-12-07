@@ -73,3 +73,11 @@ test('UI offers only list, never run or approval, in direct registry mode',async
  assert.match(container.innerHTML,/data-history="load"/);
  assert.doesNotMatch(container.innerHTML,/data-history="(?:run|approve|reject)"/);
 });
+
+test('duplicate run IDs fail closed without rendering multiple cards',async()=>{
+ const id='abcd5678-1234-4123-8123-123456789abc';
+ const a={...run,id}, b={...run,id:id.toUpperCase()};
+ for(const rows of [[a,a],[a,b]]){
+  await assert.rejects(qaAgentRuns(fixture({rows}).client,{qaUrl:QA_URL,projectId:PROJECT}),/duplicados/);
+ }
+});

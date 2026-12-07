@@ -62,7 +62,7 @@ export function mountQaCalendarProbe(host,{repo,projectId,role,isProjectCurrent=
  if(repo.privateCalendarOnly===true){
   title.textContent='Google Calendar privado (QA)';
   panel.setAttribute('aria-label','Google Calendar privado (QA)');
-  help.textContent='La comprobación usa la conexión privada de QA. La disponibilidad requiere completar la autorización de Google.';
+  help.textContent='Disponibilidad sin verificar. Esta comprobación solo valida Supabase y los permisos de QA.';
   panel.append(title,help);
  }else{
   panel.append(title,help,button,status);
@@ -72,7 +72,7 @@ export function mountQaCalendarProbe(host,{repo,projectId,role,isProjectCurrent=
   const databaseStatus=document.createElement('p');
   databaseButton.type='button';
   databaseButton.className='btn secondary';
-  databaseButton.textContent='Comprobar conexión privada de OAuth (QA)';
+  databaseButton.textContent='Comprobar acceso a Supabase (QA)';
   databaseStatus.setAttribute('aria-live','polite');
   databaseButton.addEventListener('click',async()=>{
    if(databaseButton.disabled||!panel.isConnected||!isProjectCurrent())return;
@@ -80,7 +80,7 @@ export function mountQaCalendarProbe(host,{repo,projectId,role,isProjectCurrent=
    databaseStatus.textContent='Verificando el acceso a Supabase QA…';
    try{
     await repo.checkCalendarOAuthDatabase(projectId);
-    if(panel.isConnected&&isProjectCurrent()) databaseStatus.textContent='Conexión privada y permisos verificados. Esta prueba no conecta Google Calendar.';
+    if(panel.isConnected&&isProjectCurrent()) databaseStatus.textContent='Supabase y permisos de QA verificados. Disponibilidad sin verificar en Google Calendar.';
    }catch(error){
     if(panel.isConnected&&isProjectCurrent()) databaseStatus.textContent=privateCalendarDiagnosticMessage(error);
    }finally{

@@ -73,8 +73,8 @@ export function mountMeetingAssessment(root,{repo,projectId,projectName=projectI
   readiness.className='notice';
   readiness.setAttribute('role','status');
   readiness.textContent=repo.privateCalendarOnly===true
-   ?'La disponibilidad requiere la conexión privada de Google Calendar. Para comprobar tu sesión, usa el diagnóstico de Reuniones.'
-   :'El calendario corporativo aún no está conectado en esta QA. No se pueden verificar horarios ni sugerir alternativas reales. Ninguna reunión se reserva desde este formulario.';
+   ?'Disponibilidad sin verificar. La prueba de Supabase no comprueba horarios en Google Calendar.'
+   :'Disponibilidad sin verificar. El calendario corporativo no confirmó el horario. Esta comprobación no reserva reuniones.';
   form.append(readiness);
  }
  if(!demo && !canCheck && repo.verifiedCalendarEnabled===true && ['admin','coordinator'].includes(role) && typeof repo.listVerifiedQaMeetings==='function'){

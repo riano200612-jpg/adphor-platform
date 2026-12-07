@@ -22,6 +22,7 @@ export function validateQaAgentRows(rows, projectId, detail=false) {
     (detail && (typeof r.draft!=='string' || !/^[a-f0-9]{64}$/.test(r.result_hash))))) {
       throw Error('El historial devolvió registros inconsistentes o de otra copropiedad.');
   }
+  if(new Set(rows.map(row=>row.id.toLowerCase())).size!==rows.length)throw Error('El historial devolvió registros duplicados.');
   return rows;
 }
 export async function qaAgentRegistryReadiness(client,{qaUrl,projectId}) {
